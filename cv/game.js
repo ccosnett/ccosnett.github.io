@@ -52,7 +52,7 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
   let zoom = 0, invalidate = true, lastMotion = 0, steering = false;
 
   const input = controls({
-    canvas, stick, turn, select, hover, inspect, reset, signal: abort.signal,
+    canvas, stick, turn, select, hover, inspect, jump: character.jump, reset, signal: abort.signal,
     isPaused: () => !!panel
   });
 
@@ -268,7 +268,7 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
     const dt = Math.min(.055, elapsed / 1000);
     const inputState = input.read();
     const motion = invalidate || steering || inputState.x || inputState.z || inputState.orbit
-      || target || velocity.lengthSq() > .0001 || zoom > .0001;
+      || character.jumping || target || velocity.lengthSq() > .0001 || zoom > .0001;
     if (motion) lastMotion = now;
     // Allow the camera and character to settle, then ease GPU usage at rest.
     if (!motion && now - lastMotion > 480 && (reduced.matches || elapsed < 31)) return;
@@ -296,6 +296,7 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
     mark.visible = false;
     input.release();
     velocity.setScalar(0);
+    character.land(phase);
     // Cuts between distant works avoid a fast flight across the whole room.
     if (width && (immediate || previous !== selected)) pose(1);
   }

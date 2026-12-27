@@ -1,7 +1,7 @@
 const movementKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown',
   'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
 
-export function controls({ canvas, stick, isPaused, turn, select, hover, inspect, reset, signal }) {
+export function controls({ canvas, stick, isPaused, turn, select, hover, inspect, jump, reset, signal }) {
   const keys = new Set();
   const thumb = stick.firstElementChild;
   const joystick = { x: 0, y: 0 };
@@ -23,6 +23,11 @@ export function controls({ canvas, stick, isPaused, turn, select, hover, inspect
   const listen = (element, name, fn) => element.addEventListener(name, fn, { signal });
   listen(window, 'keydown', e => {
     if (isPaused() || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.code === 'Space' && !e.defaultPrevented && !e.isComposing &&
+        (e.target === document.body || e.target === canvas)) {
+      e.preventDefault();
+      if (!e.repeat) jump();
+    }
     if (movementKeys.has(e.code)) {
       keys.add(e.code);
       if (e.code.startsWith('Arrow')) e.preventDefault();

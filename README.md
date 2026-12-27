@@ -6,7 +6,7 @@ GitHub Pages publishes the root of `main`. The booking form lives at `/`. The ga
 
 ## Getting around
 
-- Move with WASD, hold Shift to run and drag to turn. Arrow keys move forward, back and turn. On touchscreens, drag the stick or tap the floor.
+- Move with WASD, hold Shift to run and press Space to jump. You can steer in the air. Drag to turn or use the arrow keys to move and turn. On touchscreens, drag the stick or tap the floor.
 - Select an artwork, a map dot or a name. Near a sculpture, press E to open it. Drag the sculpture in the detail view to rotate it.
 - Press Escape to return, or Home to reset the view. Each exhibit has a direct link, such as [TelSmart](https://ccosnett.github.io/cv/#telsmart).
 
