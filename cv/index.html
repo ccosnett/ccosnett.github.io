@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Conor Cosnett — AI Engineer · Interactive CV</title>
+  <meta name="description" content="Explore Conor Cosnett’s work in voice AI, financial software and mathematical computing in a walkable 3D gallery.">
+  <meta name="theme-color" content="#f6f7f8">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Conor Cosnett — Interactive CV">
+  <meta property="og:description" content="Walk through my work at TelSmart, Compass Labs, Wolfram Research and beyond.">
+  <meta property="og:image" content="https://ccosnett.github.io/cv/gallery.jpg">
+  <meta property="og:url" content="https://ccosnett.github.io/cv/">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="./mark.svg">
+  <link rel="preload" href="./fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./main.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./" aria-label="Conor Cosnett, return to starting view">
+      <img src="./mark.svg" width="40" height="44" alt="">
+      <span><strong>Conor Cosnett</strong><small>AI Engineer</small></span>
+    </a>
+    <nav aria-label="CV navigation">
+      <a class="pill" href="#index">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5h11M7 10h11M7 15h11M2 5h.85M2 10h.85M2 15h.85"/></svg>
+        <span>CV index</span>
+      </a>
+      <a class="pill dark" href="#contact">Contact
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 16 4M5 4h11v11"/></svg>
+      </a>
+    </nav>
+  </header>
+
+  <main>
+    <section id="world" aria-label="Interactive gallery" hidden>
+      <canvas tabindex="0" aria-label="Walk with WASD or the up and down arrows. Drag or use left and right arrows to turn. Click the floor to walk or select a sculpture to read about my work."></canvas>
+      <div id="labels"></div>
+      <a class="pill dark" id="inspect" hidden></a>
+      <div class="hud">
+        <div id="radar" aria-label="Gallery map">
+          <div class="dial"><span>N</span><i></i></div>
+        </div>
+        <div class="hints">
+          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>
+          <span><kbd>Shift</kbd> Run</span>
+          <span><svg viewBox="0 0 20 22" aria-hidden="true"><rect x="4" y="1.5" width="12" height="19" rx="6"/><path d="M10 6v3"/></svg> Drag to look</span>
+          <span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 2 4.4 15 3-6.5 6.6-2.7Z"/></svg> Select a sculpture</span>
+        </div>
+        <div class="touch-help">Tap to walk · Drag to look</div>
+        <div class="tools">
+          <button type="button" class="round" id="reset" title="Reset view (Home)" aria-label="Reset view">
+            <svg viewBox="0 0 22 22" aria-hidden="true"><path d="M3 9a8 8 0 1 1 1.1 6M3 3.8V9h5.2"/></svg>
+          </button>
+          <button type="button" class="round" id="expand" title="Full screen" aria-label="Full screen" hidden>
+            <svg viewBox="0 0 22 22" aria-hidden="true">
+              <path d="M3 8V3h5m6 0h5v5m0 6v5h-5m-6 0H3v-5"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div id="stick" aria-label="Drag to move" hidden><div></div></div>
+      <p class="fallback">Select a sculpture or open the CV index</p>
+    </section>
+
+    <div id="archive">
+      <section id="index">
+        <p class="eyebrow">Conor Cosnett</p>
+        <h1>CV index</h1>
+        <p>I’m an AI engineer based in Leuven, Belgium. I build software that connects AI models to real phone systems.</p>
+        <ol></ol>
+        <a class="text-link" href="#contact">Get in touch ↗</a>
+      </section>
+
+      <article id="telsmart" data-x="0" data-z="0" data-art="telephone" data-years="2026 – Present" data-color="#e03319">
+        <p class="eyebrow">Antwerp, Belgium · Aug 2026 – Present</p>
+        <h2>TelSmart</h2>
+        <h3>AI Engineer</h3>
+        <p>TelSmart provides cloud phone systems and AI receptionists for businesses.</p>
+        <ul>
+          <li>I built and owned Voice Agent Studio, where businesses create, test and publish phone agents. My work spanned the React editor, Django and FastAPI services, PostgreSQL and native telephony with Kamailio and FreeSWITCH on AWS.</li>
+          <li>I built a self-service SIP connection for AutoCalls agents using customers’ own API keys. My PBX-to-PBX bridge let businesses route calls to TelSmart while keeping their existing handsets and extensions.</li>
+          <li>I integrated Google Calendar and Outlook for bookings by phone, and Salesforce for creating leads with caller consent.</li>
+          <li>I introduced Python type checking at TelSmart, expanded Django coverage from 2 to 274 files and built daily phone tests for 75 feature cases.</li>
+          <li>I developed and taught a workflow for long-running coding agents based on verification and playtesting. I combined ty, mypy, integration tests and CodeRabbit reviews with my own YouTube walkthroughs, Granola notes and PostHog session replays to guide each revision.</li>
+        </ul>
+      </article>
+      <article id="compass" data-x="7.25" data-z="3" data-art="compass" data-years="2024 – 2025" data-color="#a36c1c">
+        <p class="eyebrow">London, UK · Oct 2024 – Nov 2025</p>
+        <h2>Compass Labs</h2>
+        <h3>Founding Engineer, API &amp; AI Systems</h3>
+        <p>Compass Labs builds a decentralised finance API for wallets and fintech applications.</p>
+        <ul>
+          <li>I helped build the Python API with FastAPI and Pydantic. It prepared transactions for customers to sign in their own wallets.</li>
+          <li>I proposed and built a chat prototype that turned plain English into transactions across multiple protocols using language model tool calls.</li>
+          <li>I automated the generation and testing of Python and TypeScript SDKs from OpenAPI specifications.</li>
+          <li>I built a monitoring agent that flagged failed requests in Slack and opened Linear tickets for engineers.</li>
+        </ul>
+        <a class="text-link" href="https://github.com/langchain-ai/langchain/pull/30794" target="_blank" rel="noopener">LangChain guide I co-wrote ↗</a>
+      </article>
+      <article id="wolfram" data-x="-7.25" data-z="3" data-art="knot" data-years="2022 – 2024" data-color="#1646cb">
+        <p class="eyebrow">Champaign, Illinois · Jun 2022 – Jun 2024</p>
+        <h2>Wolfram Research</h2>
+        <h3>Customer-Facing Engineer, then Customer Success Manager</h3>
+        <p>Wolfram Research makes Mathematica, Wolfram Alpha and Wolfram Language.</p>
+        <ul>
+          <li>I resolved over 1,200 mathematics and programming cases for engineers and researchers.</li>
+          <li>More than 200 involved the OpenAI API in Mathematica, from authentication and rate limits to integrating models into research notebooks.</li>
+          <li>I pair-programmed with customers to turn mathematical problems into working Wolfram Language notebooks.</li>
+          <li>I earned the highest customer satisfaction rating in the global Wolfram Technology Group in my final year.</li>
+        </ul>
+      </article>
+      <article id="ef" data-x="-7.25" data-z="17.5" data-art="plane" data-years="2022" data-color="#c65902">
+        <p class="eyebrow">London, UK · Mar – Jun 2022</p>
+        <h2>Entrepreneur First</h2>
+        <h3>Founder in Residence</h3>
+        <p>Entrepreneur First is a talent investor and startup accelerator that brings prospective co-founders together.</p>
+        <ul>
+          <li>I joined the London cohort and spent four months exploring startup ideas with potential co-founders.</li>
+        </ul>
+      </article>
+      <article id="liqquid" data-x="7.25" data-z="17.5" data-art="house" data-years="2021 – 2022" data-color="#087b71">
+        <p class="eyebrow">London, UK · May 2021 – Apr 2022</p>
+        <h2>Liqquid</h2>
+        <h3>Machine Learning Engineer</h3>
+        <p>Liqquid specialised in valuing UK residential properties.</p>
+        <ul>
+          <li>I used Python and SQL to estimate UK house prices from property features and historical sales.</li>
+          <li>I used image processing to extract data from floor plans and energy performance certificates.</li>
+        </ul>
+      </article>
+      <article id="galway" data-x="0" data-z="20.5" data-art="tesseract" data-years="2012 – 2020" data-color="#433563">
+        <p class="eyebrow">Galway, Ireland · Education</p>
+        <h2>University of Galway</h2>
+        <h3>Applied Mathematics · 2019 – 2020</h3>
+        <p>I graduated with first-class honours in my Higher Diploma. For my thesis I used Wolfram Language to express the rules of Conway’s Game of Life in Boolean logic.</p>
+        <a class="text-link" href="https://github.com/ccosnett/Applied_Mathematics_Thesis/blob/main/Applied_Mathematics_Thesis_.pdf" target="_blank" rel="noopener">Read my thesis ↗</a>
+        <h3>Applied Physics · 2012 – 2018</h3>
+        <p>I used deep learning to find exoplanets in sequences of astronomical images. I graduated with first-class honours in my BSc and won the School of Physics Gold Medal in 2018.</p>
+      </article>
+      <section id="contact">
+        <p class="eyebrow">Leuven, Belgium</p>
+        <h2>Get in touch</h2>
+        <h3>Conor Cosnett · AI Engineer</h3>
+        <div class="contacts">
+          <a href="mailto:conorcosnett@gmail.com">conorcosnett@gmail.com <span>↗</span></a>
+          <a href="https://www.linkedin.com/in/conorcosnett" target="_blank" rel="noopener">LinkedIn <span>↗</span></a>
+          <a href="https://github.com/ccosnett" target="_blank" rel="noopener">GitHub <span>↗</span></a>
+        </div>
+      </section>
+    </div>
+
+    <dialog aria-labelledby="dialog-title">
+      <div class="panel-top">
+        <button type="button" id="back" class="link">← CV index</button>
+        <button type="button" class="round" id="close" aria-label="Close and explore" autofocus>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 4 12 12M4 16 16 4"/></svg>
+        </button>
+      </div>
+      <div class="scroll" tabindex="0"></div>
+      <div class="panel-nav">
+        <button type="button" class="round" id="prev" aria-label="Previous exhibit">←</button>
+        <a id="next"></a>
+      </div>
+    </dialog>
+  </main>
+</body>
+</html>

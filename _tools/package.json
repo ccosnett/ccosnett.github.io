@@ -1,0 +1,15 @@
+{
+  "name": "cv-gallery-tools",
+  "private": true,
+  "scripts": {
+    "vendor": "node vendor.mjs",
+    "test": "node test.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/manrope": "6.0.0",
+    "@fontsource/ibm-plex-mono": "6.0.1",
+    "esbuild": "0.28.2",
+    "playwright": "1.65.2",
+    "three": "0.188.0"
+  }
+}

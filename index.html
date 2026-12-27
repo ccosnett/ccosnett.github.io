@@ -29,6 +29,22 @@
 
 <style type="text/css">
 
+.cv-link {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin: 20px auto 0;
+    width: fit-content;
+    padding: 10px 18px;
+    border-radius: 32px;
+    border: 1px solid #dfe0e0;
+    color: #1a1b1d;
+    font: 600 15px/1.35 "Helvetica Neue", sans-serif;
+    text-decoration: none;
+}
+.cv-link:hover, .cv-link:focus-visible { background: #f4f4f4; text-decoration: underline; }
+
 .line1 {
     height: 100%;
     margin: 0 auto;
@@ -65,6 +81,11 @@ color: #1A1A1A;
 
 
 <body>
+
+<a class="cv-link" href="./cv/">
+  <img src="./cv/mark.svg" alt="" width="24" height="26">
+  Explore Conor Cosnett’s 3D CV <span aria-hidden="true">→</span>
+</a>
 
 <!-- Calendly inline widget begin -->
 <div class="calendly-inline-widget" data-url="https://calendly.com/conorcosnett/35-minute-meeting" style="min-width:320px; height:810px;"></div>

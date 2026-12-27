@@ -1,0 +1,143 @@
+import { strict as assert } from 'node:assert';
+import { chromium } from 'playwright';
+
+const url = new URL(process.argv[2] || 'http://127.0.0.1:8764/cv/');
+const browser = await chromium.launch({
+  channel: process.env.BROWSER_CHANNEL || undefined,
+  args: ['--enable-unsafe-swiftshader']
+});
+const errors = [];
+const roles = ['telsmart', 'compass', 'wolfram', 'ef', 'liqquid', 'galway'];
+
+async function open({ mobile = false, still = false, js = true, hash = '' } = {}) {
+  const page = await browser.newPage({
+    viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+    isMobile: mobile, hasTouch: mobile, javaScriptEnabled: js, reducedMotion: 'reduce'
+  });
+  page.setDefaultTimeout(20000);
+  page.on('pageerror', err => errors.push(err.message));
+  page.on('response', r => { if (!r.ok() && r.status() >= 400) errors.push(r.url() + ' ' + r.status()); });
+  page.on('request', r => {
+    if (new URL(r.url()).origin !== url.origin) errors.push('Unexpected request to ' + r.url());
+  });
+  if (still) {
+    await page.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type, ...rest) {
+        return type === 'webgl2' ? null : original.call(this, type, ...rest);
+      };
+    });
+  }
+  await page.goto(url.href + hash);
+  if (js) await page.waitForSelector(still ? '#world.still' : '#world.playing');
+  return page;
+}
+
+async function expectRole(page, id) {
+  await page.waitForSelector('dialog[open] article#' + id);
+  assert.equal(new URL(page.url()).hash, '#' + id);
+  assert.equal(await page.locator('#dialog-title').count(), 1);
+}
+
+async function desktop() {
+  const page = await open();
+  assert.equal(await page.locator('.label:visible').count(), 3);
+  await page.mouse.click(640, 315);
+  await expectRole(page, 'telsmart');
+  // With idle motion disabled, only a deliberate drag changes the artwork.
+  const clip = { x: 120, y: 120, width: 425, height: 420 };
+  const initial = await page.screenshot({ clip });
+  await page.mouse.move(260, 312);
+  await page.mouse.down();
+  await page.mouse.move(427, 312, { steps: 4 });
+  await page.mouse.up();
+  await expectRole(page, 'telsmart');
+  assert.ok(!initial.equals(await page.screenshot({ clip })));
+  for (const id of roles) {
+    await expectRole(page, id);
+    await page.locator('#next').click();
+  }
+  await expectRole(page, roles[0]);
+  await page.locator('#prev').click();
+  await expectRole(page, 'galway');
+  await page.locator('#back').click();
+  assert.equal(await page.locator('dialog #index ol a').count(), roles.length);
+  await page.locator('#index a[href="#contact"]').click();
+  await page.waitForSelector('dialog .contacts a[href^="mailto:"]');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog', { state: 'hidden' });
+
+  // Keyboard walking, plinth collision, proximity interaction and reset.
+  await page.keyboard.down('Shift');
+  await page.keyboard.down('w');
+  await page.waitForFunction(() => parseFloat(document.querySelector('.dial i').style.top) < 24);
+  await page.keyboard.up('w');
+  await page.keyboard.up('Shift');
+  assert.equal(await page.locator('#inspect').getAttribute('href'), '#telsmart');
+  await page.keyboard.press('e');
+  await expectRole(page, 'telsmart');
+  await page.locator('#close').click();
+  await page.waitForSelector('dialog', { state: 'hidden' });
+  await page.keyboard.press('Home');
+  await page.waitForFunction(() => document.querySelector('.dial i').style.top === '50%');
+
+  // Drag halfway around the gallery. The other three exhibits must come into view.
+  await page.mouse.move(1040, 580);
+  await page.mouse.down();
+  await page.mouse.move(252, 580, { steps: 5 });
+  await page.mouse.up();
+  for (const id of roles.slice(3)) await page.waitForSelector('.label[href="#' + id + '"]:visible');
+  await page.close();
+  console.log('Passed desktop movement, camera, contact and six exhibits');
+}
+
+async function phone() {
+  const page = await open({ mobile: true });
+  await page.waitForSelector('#stick');
+  // A real tap emits both pointerup and click. The latter must not dismiss the sheet.
+  await page.touchscreen.tap(188, 312);
+  await expectRole(page, 'telsmart');
+  await page.locator('#close').tap();
+  await page.waitForSelector('dialog', { state: 'hidden' });
+  await page.touchscreen.tap(113, 559);
+  await page.waitForFunction(() => parseFloat(document.querySelector('.dial i').style.left) < 49);
+  await page.locator('#reset').tap();
+  await page.locator('nav a[href="#index"]').tap();
+  await page.locator('#index a[href="#compass"]').tap();
+  await expectRole(page, 'compass');
+  await page.goBack();
+  await page.waitForSelector('dialog', { state: 'hidden' });
+  await page.goForward();
+  await expectRole(page, 'compass');
+  await page.close();
+  console.log('Passed touch selection, walking and CV index');
+}
+
+async function fallbacks() {
+  const page = await open({ still: true, hash: '#wolfram' });
+  await expectRole(page, 'wolfram');
+  await page.locator('#close').click();
+  await page.waitForSelector('dialog', { state: 'hidden' });
+  await page.locator('.label[href="#telsmart"]').click();
+  await expectRole(page, 'telsmart');
+  await page.close();
+  const text = await open({ js: false });
+  assert.equal(await text.locator('#archive article:visible').count(), roles.length);
+  await text.close();
+  console.log('Passed direct links, static gallery and JavaScript-free CV');
+}
+
+try {
+  const root = await (await browser.newContext()).request.get(new URL('../', url).href);
+  assert.equal(root.status(), 200);
+  const html = await root.text();
+  assert.match(html, /href="\.\/cv\/"/);
+  assert.match(html, /calendly-inline-widget/);
+  await desktop();
+  await phone();
+  await fallbacks();
+  assert.deepEqual(errors, []);
+  console.log('Passed', url.href);
+} finally {
+  await browser.close();
+}
