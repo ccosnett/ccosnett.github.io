@@ -135,4 +135,3 @@ export function walker(scene) {
   }
   return { player, animate };
 }
-

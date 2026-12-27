@@ -153,4 +153,3 @@ export function plinth(parent, radius, color) {
   shade(parent, 0, .57, 0, radius * 1.38, radius * .9, .18);
   batch(base);
 }
-
