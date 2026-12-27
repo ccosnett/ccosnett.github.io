@@ -9,7 +9,7 @@ const browser = await chromium.launch({
 const errors = [];
 const roles = ['telsmart', 'compass', 'wolfram', 'ef', 'liqquid', 'galway'];
 
-async function open({ mobile = false, still = false, js = true, hash = '' } = {}) {
+async function open({ mobile = false, still = false, js = true, hash = '', manualClock = false } = {}) {
   const page = await browser.newPage({
     viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 },
     isMobile: mobile, hasTouch: mobile, javaScriptEnabled: js, reducedMotion: 'reduce'
@@ -28,6 +28,11 @@ async function open({ mobile = false, still = false, js = true, hash = '' } = {}
       };
     });
   }
+  if (manualClock) {
+    const now = Date.now();
+    await page.clock.install({ time: now });
+    await page.clock.pauseAt(now + 1000);
+  }
   await page.goto(url.href + hash);
   if (js) await page.waitForSelector(still ? '#world.still' : '#world.playing');
   return page;
@@ -37,6 +42,54 @@ async function expectRole(page, id) {
   await page.waitForSelector('dialog[open] article#' + id);
   assert.equal(new URL(page.url()).hash, '#' + id);
   assert.equal(await page.locator('#dialog-title').count(), 1);
+}
+
+async function exploration() {
+  const page = await open({ manualClock: true });
+  // Sample the rendered avatar against a stationary, reduced-motion scene.
+  const snapshot = () => page.screenshot({ clip: { x: 550, y: 392, width: 180, height: 314 } });
+  async function advance(frames) {
+    for (let i = 0; i < frames; i++) await page.clock.fastForward(50);
+  }
+  await page.clock.fastForward(1000);
+  const grounded = await snapshot();
+  await page.keyboard.press('Space');
+  await advance(7);
+  assert.ok(!grounded.equals(await snapshot()), 'Space should lift the avatar at rest');
+
+  await page.keyboard.down('Space'); // another press in midair
+  await advance(11);
+  assert.ok(grounded.equals(await snapshot()), 'Midair presses must not restart a jump');
+  await page.keyboard.down('Space'); // key repeat after landing
+  await advance(5);
+  assert.ok(grounded.equals(await snapshot()), 'Holding Space must not cause another jump');
+  await page.keyboard.up('Space');
+
+  await page.keyboard.press('Space');
+  await advance(6);
+  assert.ok(!grounded.equals(await snapshot()), 'A new press should jump after landing');
+  await page.keyboard.press('Home');
+  await advance(1);
+  assert.ok(grounded.equals(await snapshot()), 'Reset should immediately ground the avatar');
+
+  // Click the visible stairs behind Wolfram, then sprint off the top to the north.
+  const marker = () => page.locator('.dial i').evaluate(el =>
+    [parseFloat(el.style.left), parseFloat(el.style.top)]);
+  await page.mouse.click(408, 302);
+  await advance(150);
+  const [left, top] = await marker();
+  assert.ok(Math.abs(left - 32) < 1 && Math.abs(top - 12) < 1, 'Expected to reach the summit');
+  await page.keyboard.down('Shift');
+  await page.keyboard.down('w');
+  await advance(50);
+  await page.keyboard.up('w');
+  await page.keyboard.up('Shift');
+  assert.ok((await marker())[1] > 85, 'Crossing the north edge should put the walker in the south');
+  await page.keyboard.press('Home');
+  await advance(1);
+  assert.deepEqual(await marker(), [50, 50]);
+  await page.close();
+  console.log('Passed jumping, landing, repeat prevention, click-to-climb, map crossing and reset');
 }
 
 async function desktop() {
@@ -133,6 +186,7 @@ try {
   const html = await root.text();
   assert.match(html, /href="\.\/cv\/"/);
   assert.match(html, /calendly-inline-widget/);
+  await exploration();
   await desktop();
   await phone();
   await fallbacks();

@@ -1,5 +1,6 @@
 import * as T from './vendor/three.js';
 import { vec, group, mesh, paint, box, disc, shade, oval, batch, ring } from './shapes.js';
+import { arches, towers, towerAngle, flights, tread, rise, stairWidth, edges } from './terrain.js';
 
 const plaster = paint(0xf7f6f1, .87);
 const trim = paint(0xf9f8f6, .54);
@@ -72,44 +73,89 @@ function arch(parent, x, z, width, spring, thickness, depth, rotation = 0) {
   const shape = new T.ExtrudeGeometry(outline, {
     depth, curveSegments: 48, bevelThickness: .034, bevelSize: .034, bevelSegments: 3
   });
-  mesh(wall, shape, plaster, 0, 0, -depth / 2);
+  const archway = mesh(wall, shape, plaster, 0, 0, -depth / 2);
   for (const side of [-1, 1]) {
     shade(wall, side * (r + thickness / 2), .016, 0, thickness * 3, depth * 2.8, .25);
   }
+  return archway;
 }
 
-function stairs(parent, x, z, direction, steps) {
+// A narrow shaded joint keeps the steps legible when looking down from the top.
+function stairFinish() {
+  const tile = document.createElement('canvas');
+  tile.width = 1;
+  tile.height = 64;
+  const ctx = tile.getContext('2d');
+  const joint = ctx.createLinearGradient(0, 0, 0, 64);
+  joint.addColorStop(0, '#a7a5a1');
+  joint.addColorStop(.045, '#dad9d7');
+  joint.addColorStop(.28, '#ffffff');
+  joint.addColorStop(.935, '#ffffff');
+  joint.addColorStop(.955, '#bcbab6');
+  joint.addColorStop(1, '#deddd9');
+  ctx.fillStyle = joint;
+  ctx.fillRect(0, 0, 1, 64);
+  const material = plaster.clone();
+  material.map = new T.CanvasTexture(tile);
+  material.map.colorSpace = T.SRGBColorSpace;
+  material.map.anisotropy = 4;
+  return material;
+}
+
+function stairs(parent, { x, z, angle, count }, finish) {
   const stair = group(parent, x, 0, z);
-  stair.rotation.y = direction;
-  for (let i = 1; i <= steps; i++) {
-    box(stair, plaster, 0, i * .135, -.48 * i, 4.5, i * .27, .49);
+  stair.rotation.y = angle;
+  for (let i = 1; i <= count; i++) {
+    box(stair, finish, 0, i * rise / 2, -tread * i, stairWidth, i * rise, tread);
   }
   batch(stair);
+  const steps = stair.children[0];
+  const { normal, uv } = steps.geometry.attributes;
+  for (let i = 0; i < uv.count; i++) {
+    if (normal.getY(i) < .5) uv.setY(i, .5);
+  }
+  return steps;
+}
+
+// Inlaid chevrons mark the four crossings at the edge of the white floor.
+function crossings(parent) {
+  const paintwork = new T.MeshBasicMaterial({ color: 0xcf6643 });
+  const { west, east, north, south } = edges;
+  const width = east - west, depth = south - north;
+  const marks = group(parent);
+  for (const [x, z, length, angle] of [
+    [0, north, width, 0], [0, south, width, Math.PI],
+    [west, (north + south) / 2, depth, Math.PI / 2], [east, (north + south) / 2, depth, -Math.PI / 2]
+  ]) {
+    const side = group(marks, x, .012, z);
+    side.rotation.y = angle;
+    for (let u = -length / 2 + 2; u < length / 2; u += 4) {
+      for (const sign of [-1, 1]) {
+        box(side, paintwork, u + sign * .18, 0, .35, .46, .01, .068).rotation.y = -sign * .62;
+      }
+    }
+    batch(side);
+    side.children[0].castShadow = false;
+  }
 }
 
 function architecture(scene) {
   const gallery = group(scene);
-  // A few discontinuous walls leave sight lines out to the white horizon.
-  arch(gallery, -18.2, -13.6, 9.2, 4.66, 1.25, 3.2, .37);
-  arch(gallery, 19, -12.8, 9.2, 4.56, 1.25, 3.2, -.44);
-  arch(gallery, 1, 33, 13, 5, 1.4, 3.4, -.16);
-  arch(gallery, 29, 13, 8, 3.8, 1, 2.4, -1.05);
-  arch(gallery, -29, 13, 8, 3.8, 1, 2.4, 1.05);
-  stairs(gallery, -6.25, -14, .82, 27);
-  stairs(gallery, 25, 0, -.62, 30);
-  stairs(gallery, 13, 29, -1.9, 21);
-  stairs(gallery, -19, 22, 1.85, 27);
-  const monoliths = [[12, -24, 4, 15, 5], [21, -28, 5, 10, 4],
-    [-26, -24, 10, 20, 6], [-24, -4, 6, 8, 2], [27, 22, 3, 24, 6],
-    [-32, 1, 10, 16, 5], [27, -16, 7, 19, 5], [-12, 35, 5, 14, 4]];
-  for (const [x, z, w, h, d] of monoliths) {
-    box(gallery, plaster, x, h / 2, z, w, h, d).rotation.y = .3;
+  const finish = stairFinish();
+  const stairways = flights.map(flight => stairs(gallery, flight, finish));
+  const structures = [...stairways, ...arches.map(args => arch(gallery, ...args))];
+  for (const [x, z, w, h, d] of towers) {
+    const tower = box(gallery, plaster, x, h / 2, z, w, h, d);
+    tower.rotation.y = towerAngle;
+    structures.push(tower);
   }
   for (const [x, y, z, r] of [[9.1, 8.2, -24, 1.76], [-20, 4, 28, 2], [31, 7, 4, 1.8]]) {
-    oval(gallery, trim, x, y, z, r);
+    structures.push(oval(gallery, trim, x, y, z, r));
     shade(gallery, x, .01, z, r * 4, r * 3, .15);
   }
-  batch(gallery);
+  crossings(gallery);
+  gallery.updateMatrixWorld(true);
+  return { structures, stairways };
 }
 
 export function buildGallery(scene) {
@@ -135,8 +181,32 @@ export function buildGallery(scene) {
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   scene.add(floor);
-  architecture(scene);
-  return floor;
+  const { structures, stairways } = architecture(scene);
+  const sight = new T.Raycaster();
+  const direction = vec();
+  const original = structures.map(part => part.material);
+  const ghost = plaster.clone();
+  Object.assign(ghost, { transparent: true, opacity: .105, depthWrite: false });
+
+  function updateView(camera, subject) {
+    // Keep a building from hiding the walker as the camera passes behind it.
+    direction.subVectors(camera.position, subject);
+    sight.far = direction.length();
+    sight.set(subject, direction.normalize());
+    for (let i = 0; i < structures.length; i++) structures[i].material = original[i];
+    for (const hit of sight.intersectObjects(structures, false)) hit.object.material = ghost;
+    // Move the shadow frustum in increments so the central lighting stays stable.
+    const x = Math.round(subject.x / 16) * 16;
+    const z = Math.round((subject.z - 7) / 16) * 16;
+    sun.position.set(x - 20, 27, z - 4);
+    sun.target.position.set(x, 0, z + 7);
+  }
+  function pick(ray) {
+    const hit = ray.intersectObjects(structures, false).find(h => h.object.material !== ghost);
+    if (!hit) return null;
+    return { point: hit.point, distance: hit.distance, flight: flights[stairways.indexOf(hit.object)] };
+  }
+  return { updateView, pick };
 }
 
 export function plinth(parent, radius, color) {

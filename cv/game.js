@@ -4,6 +4,7 @@ import { buildGallery, plinth } from './gallery.js';
 import * as artwork from './sculptures.js';
 import { walker } from './walker.js';
 import { controls } from './input.js';
+import { movement, avoidPlinths, edges, rise } from './terrain.js';
 
 const clamp = (x, min, max) => Math.min(Math.max(x, min), max);
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -30,10 +31,12 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
   renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(48, 1, .1, 96);
-  buildGallery(scene);
+  const gallery = buildGallery(scene);
   const items = roles.map(role => exhibit(scene, role));
   const character = walker(scene);
   const player = character.player;
+  const motion = movement(player.position, items);
+  const route = [];
   const mark = new T.Mesh(new T.RingGeometry(.19, .23, 40), new T.MeshBasicMaterial({ color: 0xeb4420 }));
   mark.rotation.x = -Math.PI / 2;
   scene.add(mark);
@@ -52,7 +55,7 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
   let zoom = 0, invalidate = true, lastMotion = 0, steering = false;
 
   const input = controls({
-    canvas, stick, turn, select, hover, inspect, reset, signal: abort.signal,
+    canvas, stick, turn, select, hover, inspect, jump: motion.jump, reset, signal: abort.signal,
     isPaused: () => !!panel
   });
 
@@ -116,13 +119,17 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
       aim += wrap(yaw - aim) * a;
       scale = fov;
       const length = Math.hypot(distance, eye - 1.08);
-      const elevation = Math.atan2(eye - 1.08, distance) + tilt;
-      desiredPitch = angle + tilt;
+      const overlook = Math.min(1, motion.cameraY / 4) * (portrait ? .12 : .32);
+      const elevation = Math.atan2(eye - 1.08, distance) + tilt + overlook;
+      desiredPitch = angle + tilt + overlook;
       desired.set(Math.sin(aim) * length * Math.cos(elevation),
         1.08 + length * Math.sin(elevation), Math.cos(aim) * length * Math.cos(elevation));
       desired.add(player.position);
+      desired.y += motion.cameraY - player.position.y;
     }
     camera.position.lerp(desired, a);
+    // Keep a long fall in frame while leaving the camera still for an ordinary jump.
+    if (!selected && motion.gap > 0) camera.position.y = Math.min(camera.position.y, desired.y + .16);
     pitch += (desiredPitch - pitch) * a;
     camera.rotation.set(-pitch, aim, 0, 'YXZ');
     camera.fov += (scale - camera.fov) * a;
@@ -131,6 +138,12 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
     camera.setViewOffset(width, height, offset.x * width, offset.y * height, width, height);
     camera.updateMatrixWorld();
     camera.getWorldDirection(focus);
+    if (selected) point.copy(selected.bounds.center);
+    else {
+      point.copy(player.position);
+      point.y += 1.1;
+    }
+    gallery.updateView(camera, point);
     for (const item of items) {
       const depth = point.copy(item.bounds.center).sub(camera.position).dot(focus);
       const lateral = Math.abs(point.x * Math.cos(aim) - point.z * Math.sin(aim));
@@ -143,7 +156,8 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
   function pointAt(x, y) {
     pointer.set(x / width * 2 - 1, 1 - y / height * 2);
     raycaster.setFromCamera(pointer, camera);
-    let best, closest = Infinity;
+    const surface = gallery.pick(raycaster);
+    let best, closest = surface ? surface.distance ** 2 : Infinity;
     for (const item of items) {
       if (!item.base.visible) continue;
       const ray = raycaster.ray;
@@ -155,35 +169,47 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
         closest = depth;
       }
     }
-    return best;
+    return { item: best, surface };
   }
 
   function hover(x, y) {
-    const item = x == null ? null : pointAt(x, y);
-    canvas.classList.toggle('over', !!item);
+    const { item, surface } = x == null ? {} : pointAt(x, y);
+    canvas.classList.toggle('over', !!(item || surface?.flight));
     for (const other of items) other.label.classList.toggle('active', other === item);
   }
 
   function select(x, y) {
-    const item = pointAt(x, y);
+    const { item, surface } = pointAt(x, y);
     if (item) return show(item.id);
-    const dest = raycaster.ray.intersectPlane(ground, vec());
+    const dest = surface?.point || raycaster.ray.intersectPlane(ground, vec());
     if (!dest) return;
-    constrain(dest);
-    target = dest;
+    route.length = 0;
+    const stair = surface?.flight;
+    if (stair) {
+      const end = stair.at(stair.count);
+      for (const p of stair.approach(player.position)) route.push(vec(p.x, 0, p.z));
+      dest.set(end.x, stair.count * rise, end.z);
+    } else {
+      dest.x = clamp(dest.x, edges.west - 1, edges.east + 1);
+      dest.z = clamp(dest.z, edges.north - 1, edges.south + 1);
+      dest.y = 0;
+      avoidPlinths(dest, items);
+    }
+    route.push(dest);
+    target = route.shift();
     mark.visible = true;
     mark.position.copy(dest);
-    mark.position.y = .022;
+    mark.position.y += .022;
   }
 
-  function constrain(position) {
-    position.x = clamp(position.x, -14.5, 14.5);
-    position.z = clamp(position.z, portrait ? -11 : -6.3, portrait ? 29 : 26.8);
-    for (const item of items) {
-      const diff = point.copy(position).sub(item.base.position);
-      const d = diff.length(), min = item.radius + .36;
-      if (d < min) position.addScaledVector(d > .001 ? diff.divideScalar(d) : vec(0, 0, 1), min - d);
-    }
+  function radar() {
+    const pos = player.position;
+    // Keep the six map links fixed and pin distant walkers to the rim.
+    const dx = 3.48 * pos.x, dz = (portrait ? 2.2 : 3.48) * (pos.z - home.z);
+    const scale = 42 / Math.max(42, Math.hypot(dx, dz));
+    indicator.style.left = 50 + scale * dx + '%';
+    indicator.style.top = 50 + scale * dz + '%';
+    indicator.style.transform = 'translate(-50%,-50%) rotate(' + (-yaw) + 'rad)';
   }
 
   function walk(dt, { x, z, run, orbit } = input.read()) {
@@ -192,6 +218,7 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
     steering = moving || !!orbit;
     if (moving) {
       target = null;
+      route.length = 0;
       mark.visible = false;
     }
     const direction = point.set(x * Math.cos(yaw) + z * Math.sin(yaw), 0,
@@ -199,9 +226,10 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
     let speed = run ? 7 : 3.45;
     if (target) {
       direction.subVectors(target, player.position);
+      direction.y = 0;
       const d = direction.length();
       speed = Math.min(d * 6, 5.9);
-      if (d < .075) target = null;
+      if (d < .075) target = route.shift();
       direction.normalize();
     }
     if (!moving && !target) {
@@ -210,20 +238,20 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
     }
     direction.clampLength(0, 1).multiplyScalar(speed);
     velocity.lerp(direction, 1 - Math.exp(-dt * 17));
-    const pos = player.position;
-    const px = pos.x, pz = pos.z;
-    pos.addScaledVector(velocity, dt);
-    constrain(pos);
-    const travel = Math.hypot(px - pos.x, pz - pos.z) / Math.max(dt, .00001);
+    const travel = motion.advance(dt, velocity);
+    if (motion.offsetX || motion.offsetZ) {
+      const shift = point.set(motion.offsetX, 0, motion.offsetZ);
+      camera.position.add(shift);
+      target?.add(shift);
+      mark.position.add(shift);
+    }
     if (target && travel < .05 && speed > 1 && velocity.length() > 1) target = null;
     if (velocity.length() > .1) {
       const facing = Math.atan2(-velocity.x, -velocity.z);
       player.rotation.y += wrap(facing - player.rotation.y) * (1 - Math.exp(-dt * 16));
     }
-    character.animate(phase, dt, travel);
-    indicator.style.left = 50 + 3.48 * pos.x + '%';
-    indicator.style.top = 50 + (portrait ? 2.2 : 3.48) * (pos.z - home.z) + '%';
-    indicator.style.transform = 'translate(-50%,-50%) rotate(' + (-yaw) + 'rad)';
+    character.animate(phase, dt, travel, motion);
+    radar();
   }
 
   function labels() {
@@ -231,9 +259,9 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
     let near;
     for (const item of items) {
       const { base, label } = item;
-      const d = base.position.distanceTo(player.position);
+      const d = Math.hypot(base.position.x - player.position.x, base.position.z - player.position.z);
       if (d < item.radius + 1.8 && (!near || d < near.base.position.distanceTo(player.position))) near = item;
-      if (!base.visible) { label.hidden = true; continue; }
+      if (!base.visible || d > 30) { label.hidden = true; continue; }
       point.copy(base.position);
       point.y = item.art === 'plane' ? 3.94 : 4.91;
       point.project(camera);
@@ -267,11 +295,11 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
     const elapsed = now - last;
     const dt = Math.min(.055, elapsed / 1000);
     const inputState = input.read();
-    const motion = invalidate || steering || inputState.x || inputState.z || inputState.orbit
-      || target || velocity.lengthSq() > .0001 || zoom > .0001;
-    if (motion) lastMotion = now;
+    const activeFrame = invalidate || steering || inputState.x || inputState.z || inputState.orbit
+      || motion.moving || target || velocity.lengthSq() > .0001 || zoom > .0001;
+    if (activeFrame) lastMotion = now;
     // Allow the camera and character to settle, then ease GPU usage at rest.
-    if (!motion && now - lastMotion > 480 && (reduced.matches || elapsed < 31)) return;
+    if (!activeFrame && now - lastMotion > 480 && (reduced.matches || elapsed < 31)) return;
     invalidate = false;
     last = now;
     if (!reduced.matches) phase += dt;
@@ -293,9 +321,12 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
     steering = false;
     player.visible = !selected;
     target = null;
+    route.length = 0;
     mark.visible = false;
     input.release();
     velocity.setScalar(0);
+    motion.reset();
+    character.animate(phase, 0, 0, motion);
     // Cuts between distant works avoid a fast flight across the whole room.
     if (width && (immediate || previous !== selected)) pose(1);
   }
