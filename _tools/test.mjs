@@ -44,7 +44,7 @@ async function expectRole(page, id) {
   assert.equal(await page.locator('#dialog-title').count(), 1);
 }
 
-async function jump() {
+async function exploration() {
   const page = await open({ manualClock: true });
   // Sample the rendered avatar against a stationary, reduced-motion scene.
   const snapshot = () => page.screenshot({ clip: { x: 550, y: 392, width: 180, height: 314 } });
@@ -71,8 +71,25 @@ async function jump() {
   await page.keyboard.press('Home');
   await advance(1);
   assert.ok(grounded.equals(await snapshot()), 'Reset should immediately ground the avatar');
+
+  // Click the visible stairs behind Wolfram, then sprint off the top to the north.
+  const marker = () => page.locator('.dial i').evaluate(el =>
+    [parseFloat(el.style.left), parseFloat(el.style.top)]);
+  await page.mouse.click(408, 302);
+  await advance(150);
+  const [left, top] = await marker();
+  assert.ok(Math.abs(left - 32) < 1 && Math.abs(top - 12) < 1, 'Expected to reach the summit');
+  await page.keyboard.down('Shift');
+  await page.keyboard.down('w');
+  await advance(50);
+  await page.keyboard.up('w');
+  await page.keyboard.up('Shift');
+  assert.ok((await marker())[1] > 85, 'Crossing the north edge should put the walker in the south');
+  await page.keyboard.press('Home');
+  await advance(1);
+  assert.deepEqual(await marker(), [50, 50]);
   await page.close();
-  console.log('Passed jump, landing, repeat prevention and reset');
+  console.log('Passed jumping, landing, repeat prevention, click-to-climb, map crossing and reset');
 }
 
 async function desktop() {
@@ -169,7 +186,7 @@ try {
   const html = await root.text();
   assert.match(html, /href="\.\/cv\/"/);
   assert.match(html, /calendly-inline-widget/);
-  await jump();
+  await exploration();
   await desktop();
   await phone();
   await fallbacks();

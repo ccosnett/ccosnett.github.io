@@ -92,8 +92,9 @@ function arm(parent, s) {
 
 export function walker(scene) {
   const player = group(scene);
-  const shadowPool = shade(player, 0, .013, 0, 1.17, .85, .27);
-  const footprints = [-1, 1].map(s => shade(player, s * .105, .016, -.046, .35, .57, .61));
+  const contact = group(player);
+  const shadowPool = shade(contact, 0, .013, 0, 1.17, .85, .27);
+  const footprints = [-1, 1].map(s => shade(contact, s * .105, .016, -.046, .35, .57, .61));
   const hips = group(player, 0, .866, 0);
   oval(hips, trouser, 0, 0, 0, .202, .123, .135);
   const legs = [-1, 1].map(s => leg(hips, s));
@@ -111,27 +112,11 @@ export function walker(scene) {
   const face = head(body);
   const arms = [-1, 1].map(s => arm(body, s));
   let stride = 0, effort = 0;
-  const flight = .72, recovery = .15, duration = flight + recovery;
-  let jumpTime = duration;
-
-  function jump() {
-    if (jumpTime >= flight) jumpTime = 0;
-  }
-
-  function land(t) {
-    jumpTime = duration;
-    effort = 0;
-    animate(t, 0, 0);
-  }
-
-  function animate(t, dt, speed) {
-    // Keep the camera, collision circle and contact shadows on the floor.
-    // Only the skeleton follows the ballistic arc and bends on landing.
-    jumpTime = Math.min(jumpTime + dt, duration);
-    const progress = Math.min(jumpTime / flight, 1);
-    const lift = 4 * progress * (1 - progress);
-    const bend = jumpTime > flight && jumpTime < duration
-      ? Math.sin(Math.PI * (jumpTime - flight) / recovery) : 0;
+  function animate(t, dt, speed, { gap, lift, bend, strideY, climb }) {
+    if (dt === 0) effort = 0;
+    contact.position.y = -gap;
+    contact.visible = gap < 1.2;
+    contact.scale.setScalar(player.position.y - gap > .01 ? .52 : 1);
     shadowPool.material.opacity = .27 - .16 * lift;
     for (const spot of footprints) spot.material.opacity = .61 * (1 - lift) ** 4;
 
@@ -140,7 +125,7 @@ export function walker(scene) {
     stride += dt * speed * (2.54 - run * .62);
     const gait = effort * (1 - lift);
     const sway = Math.sin(stride) * gait;
-    hips.position.y = .866 + Math.abs(sway) * (.034 + run * .058) + .86 * lift - .066 * bend;
+    hips.position.y = .866 + strideY + Math.abs(sway) * (.034 + run * .058) - .066 * bend;
     body.rotation.y = sway * .143;
     body.rotation.x = -.03 - effort * (.07 + run * .16) - .16 * bend;
     body.position.y = .005 * Math.sin(t * 2);
@@ -148,10 +133,11 @@ export function walker(scene) {
     face.rotation.x = .068 + .027 * Math.sin(t * 1.14) - body.rotation.x;
     for (const { thigh, shin, shoe, s } of legs) {
       const swing = Math.cos(stride) * s;
+      const knee = Math.max(0, climb) * Math.max(0, s * sway);
       thigh.rotation.x = .034 + s * sway * (.49 + run * .31) + gait * .14
-        + (.56 + .38 * s) * lift + .4 * bend;
+        + (.56 + .38 * s) * lift + .4 * bend + .44 * knee;
       shin.rotation.x = -.071 - gait * (.21 + Math.max(0, swing) * (.48 + run * .75))
-        - 1.1 * lift - .8 * bend;
+        - 1.1 * lift - .8 * bend - .56 * knee;
       shoe.rotation.x = -.55 * (thigh.rotation.x + shin.rotation.x) - .18 * lift;
     }
     for (const { shoulder, elbow, s } of arms) {
@@ -160,5 +146,5 @@ export function walker(scene) {
       elbow.rotation.x = .23 + gait * (.26 + run * .85) + .58 * lift;
     }
   }
-  return { player, animate, jump, land, get jumping() { return jumpTime < duration; } };
+  return { player, animate };
 }
