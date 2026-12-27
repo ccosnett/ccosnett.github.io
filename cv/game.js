@@ -1,0 +1,329 @@
+import * as T from './vendor/three.js';
+import { vec, group } from './shapes.js';
+import { buildGallery, plinth } from './gallery.js';
+import * as artwork from './sculptures.js';
+import { walker } from './walker.js';
+import { controls } from './input.js';
+
+const clamp = (x, min, max) => Math.min(Math.max(x, min), max);
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const home = vec(0, 0, 10.25);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const ground = new T.Plane(vec(0, 1, 0), 0);
+const center = vec(0, 2.45, 0);
+
+function exhibit(scene, role) {
+  const base = group(scene, role.x, 0, role.z);
+  const radius = role.art === 'telephone' ? 2.35 : 2.14;
+  plinth(base, radius, role.color);
+  const art = group(base);
+  if (role.z > home.z) art.rotation.y = Math.PI;
+  const animate = artwork[role.art](group(art));
+  const bounds = new T.Sphere(base.position.clone().add(center), 1.94);
+  return { ...role, base, radius, animate, bounds };
+}
+
+export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, reset }) {
+  const renderer = new T.WebGLRenderer({ canvas, context: gl, antialias: true, alpha: false });
+  renderer.toneMapping = T.NeutralToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFShadowMap;
+  const scene = new T.Scene();
+  const camera = new T.PerspectiveCamera(48, 1, .1, 96);
+  buildGallery(scene);
+  const items = roles.map(role => exhibit(scene, role));
+  const character = walker(scene);
+  const player = character.player;
+  const mark = new T.Mesh(new T.RingGeometry(.19, .23, 40), new T.MeshBasicMaterial({ color: 0xeb4420 }));
+  mark.rotation.x = -Math.PI / 2;
+  scene.add(mark);
+  mark.visible = false;
+  const abort = new AbortController();
+  const raycaster = new T.Raycaster();
+  const pointer = new T.Vector2();
+  const offset = new T.Vector2();
+  const desired = vec();
+  const focus = vec();
+  const point = vec();
+  const velocity = vec();
+  let width, height, portrait, compact, aspect, yaw = 0, tilt = 0, pitch = 0;
+  let panel, selected, active, target, aim = 0, phase = 0, last = 0;
+  let fov = 48, distance = 7.6, eye = 4, angle = .18;
+  let zoom = 0, invalidate = true, lastMotion = 0, steering = false;
+
+  const input = controls({
+    canvas, stick, turn, select, hover, inspect, reset, signal: abort.signal,
+    isPaused: () => !!panel
+  });
+
+  function resize() {
+    width = Math.max(canvas.clientWidth, 1);
+    height = Math.max(canvas.clientHeight, 1);
+    aspect = width / height;
+    portrait = aspect < 1;
+    compact = portrait || width <= 760;
+    const narrow = Math.max(0, 1.55 - aspect);
+    // Keep three landmarks in the opening view even on a narrow phone.
+    distance = portrait ? 6.85 : 8.12 + narrow * 3.9;
+    eye = portrait ? 7.56 : 4.35 + narrow * 1.2;
+    angle = portrait ? .448 : .184;
+    fov = portrait ? 62 : 48 + narrow * 8;
+    for (const { base, bounds, pin, x, z } of items) {
+      const flanking = x !== 0;
+      const front = z < home.z;
+      const position = base.position;
+      position.set(x, 0, z);
+      if (portrait) {
+        if (flanking) {
+          position.x = Math.sign(x) * clamp(10.95 * aspect - 1.01, 2.95, 7.25);
+          position.z = front ? -7.5 : 28;
+        } else position.z = front ? 2.5 : 18;
+      }
+      bounds.center.copy(position).add(center);
+      pin.style.left = 50 + 3.48 * position.x + '%';
+      pin.style.top = 50 + (portrait ? 2.2 : 3.48) * (position.z - home.z) + '%';
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(3200000 / (width * height))));
+    renderer.setSize(width, height, false);
+    camera.aspect = aspect;
+    pose(1);
+    invalidate = true;
+  }
+
+  function turn(dx, dy) {
+    invalidate = true;
+    yaw = wrap(yaw + dx);
+    tilt = clamp(tilt + dy, -.16, .43);
+  }
+
+  function pose(a) {
+    let desiredPitch, scale, dx = 0, dy = 0;
+    if (selected) {
+      const side = selected.z < home.z ? 1 : -1;
+      const panelWidth = document.querySelector('dialog').offsetWidth;
+      const panelSpace = (panelWidth + 32) / width;
+      const left = Math.max(.22, 1 - panelSpace);
+      scale = 45;
+      const baseDistance = compact ? Math.max(14.9, 6.2 / aspect) : Math.max(7.5, 6.2 / (aspect * left));
+      const r = baseDistance * (1 + zoom);
+      const height = r * .186;
+      desiredPitch = Math.atan2(height, r);
+      desired.copy(selected.base.position).add(vec(0, height + 2.42, side * r));
+      aim += wrap((side > 0 ? 0 : Math.PI) - aim) * a;
+      dx = compact ? 0 : Math.min(.38, panelSpace / 2);
+      dy = compact ? .294 : 0;
+    } else {
+      aim += wrap(yaw - aim) * a;
+      scale = fov;
+      const length = Math.hypot(distance, eye - 1.08);
+      const elevation = Math.atan2(eye - 1.08, distance) + tilt;
+      desiredPitch = angle + tilt;
+      desired.set(Math.sin(aim) * length * Math.cos(elevation),
+        1.08 + length * Math.sin(elevation), Math.cos(aim) * length * Math.cos(elevation));
+      desired.add(player.position);
+    }
+    camera.position.lerp(desired, a);
+    pitch += (desiredPitch - pitch) * a;
+    camera.rotation.set(-pitch, aim, 0, 'YXZ');
+    camera.fov += (scale - camera.fov) * a;
+    offset.x += (dx - offset.x) * a;
+    offset.y += (dy - offset.y) * a;
+    camera.setViewOffset(width, height, offset.x * width, offset.y * height, width, height);
+    camera.updateMatrixWorld();
+    camera.getWorldDirection(focus);
+    for (const item of items) {
+      const depth = point.copy(item.bounds.center).sub(camera.position).dot(focus);
+      const lateral = Math.abs(point.x * Math.cos(aim) - point.z * Math.sin(aim));
+      // Cut away any sculpture that would stand between the camera and the walker.
+      const blocks = depth < camera.position.distanceTo(player.position) - .55 && lateral < 2.35;
+      item.base.visible = selected ? item === selected : !blocks && depth > 1;
+    }
+  }
+
+  function pointAt(x, y) {
+    pointer.set(x / width * 2 - 1, 1 - y / height * 2);
+    raycaster.setFromCamera(pointer, camera);
+    let best, closest = Infinity;
+    for (const item of items) {
+      if (!item.base.visible) continue;
+      const ray = raycaster.ray;
+      const hit = ray.intersectSphere(item.bounds, point);
+      if (!hit && (!ray.intersectPlane(ground, point) || point.distanceTo(item.base.position) > item.radius)) continue;
+      const depth = ray.origin.distanceToSquared(point);
+      if (depth < closest) {
+        best = item;
+        closest = depth;
+      }
+    }
+    return best;
+  }
+
+  function hover(x, y) {
+    const item = x == null ? null : pointAt(x, y);
+    canvas.classList.toggle('over', !!item);
+    for (const other of items) other.label.classList.toggle('active', other === item);
+  }
+
+  function select(x, y) {
+    const item = pointAt(x, y);
+    if (item) return show(item.id);
+    const dest = raycaster.ray.intersectPlane(ground, vec());
+    if (!dest) return;
+    constrain(dest);
+    target = dest;
+    mark.visible = true;
+    mark.position.copy(dest);
+    mark.position.y = .022;
+  }
+
+  function constrain(position) {
+    position.x = clamp(position.x, -14.5, 14.5);
+    position.z = clamp(position.z, portrait ? -11 : -6.3, portrait ? 29 : 26.8);
+    for (const item of items) {
+      const diff = point.copy(position).sub(item.base.position);
+      const d = diff.length(), min = item.radius + .36;
+      if (d < min) position.addScaledVector(d > .001 ? diff.divideScalar(d) : vec(0, 0, 1), min - d);
+    }
+  }
+
+  function walk(dt, { x, z, run, orbit } = input.read()) {
+    if (orbit) turn(orbit * dt * 2.45, 0);
+    const moving = x !== 0 || z !== 0;
+    steering = moving || !!orbit;
+    if (moving) {
+      target = null;
+      mark.visible = false;
+    }
+    const direction = point.set(x * Math.cos(yaw) + z * Math.sin(yaw), 0,
+      z * Math.cos(yaw) - x * Math.sin(yaw));
+    let speed = run ? 7 : 3.45;
+    if (target) {
+      direction.subVectors(target, player.position);
+      const d = direction.length();
+      speed = Math.min(d * 6, 5.9);
+      if (d < .075) target = null;
+      direction.normalize();
+    }
+    if (!moving && !target) {
+      direction.set(0, 0, 0);
+      mark.visible = false;
+    }
+    direction.clampLength(0, 1).multiplyScalar(speed);
+    velocity.lerp(direction, 1 - Math.exp(-dt * 17));
+    const pos = player.position;
+    const px = pos.x, pz = pos.z;
+    pos.addScaledVector(velocity, dt);
+    constrain(pos);
+    const travel = Math.hypot(px - pos.x, pz - pos.z) / Math.max(dt, .00001);
+    if (target && travel < .05 && speed > 1 && velocity.length() > 1) target = null;
+    if (velocity.length() > .1) {
+      const facing = Math.atan2(-velocity.x, -velocity.z);
+      player.rotation.y += wrap(facing - player.rotation.y) * (1 - Math.exp(-dt * 16));
+    }
+    character.animate(phase, dt, travel);
+    indicator.style.left = 50 + 3.48 * pos.x + '%';
+    indicator.style.top = 50 + (portrait ? 2.2 : 3.48) * (pos.z - home.z) + '%';
+    indicator.style.transform = 'translate(-50%,-50%) rotate(' + (-yaw) + 'rad)';
+  }
+
+  function labels() {
+    const occupied = [];
+    let near;
+    for (const item of items) {
+      const { base, label } = item;
+      const d = base.position.distanceTo(player.position);
+      if (d < item.radius + 1.8 && (!near || d < near.base.position.distanceTo(player.position))) near = item;
+      if (!base.visible) { label.hidden = true; continue; }
+      point.copy(base.position);
+      point.y = item.art === 'plane' ? 3.94 : 4.91;
+      point.project(camera);
+      const x = (1 + point.x) * width / 2, y = (1 - point.y) * height / 2;
+      const half = Math.min(115, item.title.length * (compact ? 2.93 : 5.4) + 8);
+      const left = clamp(x, half, width - half);
+      const middle = Math.abs(x / width - .5) < .15;
+      const stagger = portrait && width <= 410 && middle ? 21 : 0;
+      const top = Math.max(y + stagger, height < 550 ? 102 : height < 630 ? 115 : 137);
+      const overlap = occupied.some(rect => Math.abs(rect.left - left) < rect.half + half && Math.abs(rect.top - top) < 70);
+      label.hidden = overlap || x < -5 || x > width + 5 || y < -70 || y > height - 90 || point.z > 1;
+      if (label.hidden) continue;
+      label.style.left = left + 'px';
+      label.style.top = top + 'px';
+      label.classList.toggle('middle', middle);
+      occupied.push({ left, half, top });
+    }
+    if (active !== near) {
+      active = near;
+      inspect.hidden = !near;
+      if (near) {
+        inspect.href = '#' + near.id;
+        const key = document.createElement('kbd');
+        key.textContent = 'E';
+        inspect.replaceChildren(key, 'View ' + near.title);
+      }
+    }
+  }
+
+  function frame(now) {
+    const elapsed = now - last;
+    const dt = Math.min(.055, elapsed / 1000);
+    const inputState = input.read();
+    const motion = invalidate || steering || inputState.x || inputState.z || inputState.orbit
+      || target || velocity.lengthSq() > .0001 || zoom > .0001;
+    if (motion) lastMotion = now;
+    // Allow the camera and character to settle, then ease GPU usage at rest.
+    if (!motion && now - lastMotion > 480 && (reduced.matches || elapsed < 31)) return;
+    invalidate = false;
+    last = now;
+    if (!reduced.matches) phase += dt;
+    zoom *= Math.exp(-dt * 11);
+    if (!panel) walk(dt, inputState);
+    pose(reduced.matches ? 1 : 1 - Math.exp(-dt * (panel ? 10 : 14)));
+    for (const item of items) if (item.base.visible) item.animate(phase);
+    if (!panel) labels();
+    renderer.render(scene, camera);
+  }
+
+  function display(id, immediate = false) {
+    const previous = selected;
+    if (previous) previous.base.rotation.y = 0;
+    panel = id;
+    selected = items.find(item => item.id === panel);
+    zoom = selected && !immediate && !reduced.matches ? .115 : 0;
+    invalidate = true;
+    steering = false;
+    player.visible = !selected;
+    target = null;
+    mark.visible = false;
+    input.release();
+    velocity.setScalar(0);
+    // Cuts between distant works avoid a fast flight across the whole room.
+    if (width && (immediate || previous !== selected)) pose(1);
+  }
+
+  function recenter() {
+    player.position.copy(home);
+    player.rotation.y = aim = yaw = tilt = 0;
+    display(undefined, true);
+    walk(0);
+  }
+
+  window.addEventListener('resize', resize, { signal: abort.signal });
+  reduced.addEventListener('change', () => { invalidate = true; }, { signal: abort.signal });
+  recenter();
+  resize();
+  frame(performance.now());
+  renderer.setAnimationLoop(frame);
+  return {
+    display, reset: recenter,
+    rotate(angle) {
+      if (!selected) return;
+      selected.base.rotation.y += angle;
+      invalidate = true;
+    },
+    stop() {
+      renderer.setAnimationLoop(null);
+      abort.abort();
+      renderer.dispose();
+    }
+  };
+}
