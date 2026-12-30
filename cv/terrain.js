@@ -49,7 +49,11 @@ export const flights = [
   };
 });
 
-export function floorAt(p) {
+export function floorAt(p, platform) {
+  if (platform) {
+    const { position, radius, height } = platform;
+    if (Math.hypot(p.x - position.x, p.z - position.z) <= radius) return height;
+  }
   for (const flight of flights) {
     const step = flight.stepAt(p);
     if (step) return step * rise;
@@ -112,7 +116,7 @@ export function avoidPlinths(pos, exhibits) {
 const gravity = 13.3, launch = 4.78, recovery = .15;
 const shift = (value, low, high) => value < low ? high - low : value >= high ? low - high : 0;
 
-export function movement(pos, exhibits) {
+export function movement(pos, exhibits, platform) {
   let vertical = 0, airborne = false, takeoff = 0, elapsed = 0, landing = 0;
   const state = {
     get moving() { return airborne || landing > 0; },
@@ -128,7 +132,7 @@ export function movement(pos, exhibits) {
     },
     reset() {
       airborne = false;
-      pos.y = floorAt(pos);
+      pos.y = floorAt(pos, platform);
       vertical = landing = state.gap = state.lift = state.bend = 0;
       state.strideY = state.climb = 0;
     },
@@ -166,7 +170,7 @@ export function movement(pos, exhibits) {
   };
 
   function stepVertical(dt) {
-    const support = floorAt(pos);
+    const support = floorAt(pos, platform);
     landing = Math.max(0, landing - dt);
     if (!airborne && pos.y - support > rise + .001) {
       takeoff = pos.y;

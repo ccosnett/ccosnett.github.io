@@ -18,6 +18,18 @@ let lastFocus;
 const hash = () => location.hash.slice(1);
 const coarse = matchMedia('(pointer: coarse)');
 
+const copyNumber = $('#copy-number');
+copyNumber.hidden = false;
+copyNumber.onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('#call-action').getAttribute('href').slice(4));
+    copyNumber.textContent = 'Number copied';
+  } catch {
+    window.getSelection().selectAllChildren($('#call .number'));
+    copyNumber.textContent = 'Number selected';
+  }
+};
+
 function link(role, css) {
   const a = document.createElement('a');
   a.href = '#' + role.id;
@@ -60,6 +72,7 @@ function renderPanel() {
   rotation = null;
   rotated = false;
   current = panel?.id;
+  copyNumber.textContent = 'Copy number';
   const index = roles.findIndex(role => role.id === current);
   game?.display(current);
   if (!panel) {
@@ -71,9 +84,10 @@ function renderPanel() {
   scroll.append(panel);
   const heading = panel.querySelector('h1,h2');
   heading.id = 'dialog-title';
-  dialog.classList.toggle('detail', index !== -1);
+  dialog.classList.toggle('detail', index !== -1 || current === 'call');
   $('.panel-nav').hidden = index === -1;
   $('#back').hidden = current === 'index';
+  $('#back').textContent = current === 'call' ? '← Contact' : '← CV index';
   if (index !== -1) {
     const item = roles[(index + 1) % roles.length];
     next.textContent = item.title;
@@ -128,6 +142,7 @@ function onBackdrop(event) {
 dialog.addEventListener('pointerdown', event => {
   rotated = false;
   if (!game || !onBackdrop(event) || !dialog.classList.contains('detail')) return;
+  event.preventDefault(); // Rotate the artwork without selecting text across the panel.
   rotation = { id: event.pointerId, x: event.clientX };
   dialog.setPointerCapture(event.pointerId);
 });
@@ -149,7 +164,7 @@ dialog.addEventListener('keydown', event => {
   }
 });
 $('#close').onclick = closePanel;
-$('#back').onclick = () => show('index');
+$('#back').onclick = () => show(current === 'call' ? 'contact' : 'index');
 $('#prev').onclick = () => {
   const i = roles.findIndex(r => r.id === current);
   show(roles[(i + roles.length - 1) % roles.length].id);
@@ -179,11 +194,19 @@ function still() {
   world.classList.add('still');
   game?.stop();
   game = null;
+  const phone = $('#call-marker');
+  phone.hidden = false;
+  phone.onclick = () => show('call');
   const position = () => {
     const mobile = innerWidth / innerHeight <= 1;
     const aspect = mobile ? 480 / 984 : 1.6;
     const width = Math.min(innerWidth, innerHeight * aspect);
     const height = width / aspect;
+    // Projected location of the arrow in each still image.
+    const phoneX = innerWidth / 2 + (mobile ? .307 : .191) * width;
+    phone.style.left = Math.min(innerWidth - 62, phoneX) + 'px';
+    phone.style.top = innerHeight / 2 + (mobile ? .073 : -.014) * height + 'px';
+    phone.style.setProperty('--extent', height * (mobile ? .22 : .32) + 'px');
     const points = mobile ? [[.5, .309, .28], [.799, .198, .20], [.201, .198, .20]]
       : [[.5, .256, .33], [.831, .242, .40], [.169, .242, .40]];
     roles.forEach(({ label }, i) => {
