@@ -3,8 +3,9 @@ import { vec, group } from './shapes.js';
 import { buildGallery, plinth } from './gallery.js';
 import * as artwork from './sculptures.js';
 import { walker } from './walker.js';
+import { phoneStation } from './phone.js';
 import { controls } from './input.js';
-import { movement, avoidPlinths, edges, rise } from './terrain.js';
+import { movement, avoidPlinths, floorAt, edges, rise } from './terrain.js';
 
 const clamp = (x, min, max) => Math.min(Math.max(x, min), max);
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -33,9 +34,11 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
   const camera = new T.PerspectiveCamera(48, 1, .1, 96);
   const gallery = buildGallery(scene);
   const items = roles.map(role => exhibit(scene, role));
+  const phone = phoneStation(scene, document.querySelector('#call-marker'));
+  const obstacles = [...items, phone];
   const character = walker(scene);
   const player = character.player;
-  const motion = movement(player.position, items);
+  const motion = movement(player.position, obstacles, phone.platform);
   const route = [];
   const mark = new T.Mesh(new T.RingGeometry(.19, .23, 40), new T.MeshBasicMaterial({ color: 0xeb4420 }));
   mark.rotation.x = -Math.PI / 2;
@@ -53,11 +56,13 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
   let panel, selected, active, target, aim = 0, phase = 0, last = 0;
   let fov = 48, distance = 7.6, eye = 4, angle = .18;
   let zoom = 0, invalidate = true, lastMotion = 0, steering = false;
+  let approaching = false;
 
   const input = controls({
     canvas, stick, turn, select, hover, inspect, jump: motion.jump, reset, signal: abort.signal,
     isPaused: () => !!panel
   });
+  phone.label.addEventListener('click', approachPhone, { signal: abort.signal });
 
   function resize() {
     width = Math.max(canvas.clientWidth, 1);
@@ -71,6 +76,8 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
     eye = portrait ? 7.56 : 4.35 + narrow * 1.2;
     angle = portrait ? .448 : .184;
     fov = portrait ? 62 : 48 + narrow * 8;
+    phone.place(portrait, aspect);
+    if (approaching) approachPhone();
     for (const { base, bounds, pin, x, z } of items) {
       const flanking = x !== 0;
       const front = z < home.z;
@@ -102,19 +109,21 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
   function pose(a) {
     let desiredPitch, scale, dx = 0, dy = 0;
     if (selected) {
-      const side = selected.z < home.z ? 1 : -1;
+      const calling = selected === phone;
+      const stacked = compact && !(calling && width >= 500 && height <= 550 && !portrait);
+      const side = calling || selected.z < home.z ? 1 : -1;
       const panelWidth = document.querySelector('dialog').offsetWidth;
       const panelSpace = (panelWidth + 32) / width;
       const left = Math.max(.22, 1 - panelSpace);
       scale = 45;
-      const baseDistance = compact ? Math.max(14.9, 6.2 / aspect) : Math.max(7.5, 6.2 / (aspect * left));
-      const r = baseDistance * (1 + zoom);
-      const height = r * .186;
-      desiredPitch = Math.atan2(height, r);
-      desired.copy(selected.base.position).add(vec(0, height + 2.42, side * r));
+      const baseDistance = stacked ? Math.max(14.9, 6.2 / aspect) : Math.max(7.5, 6.2 / (aspect * left));
+      const r = baseDistance * (calling ? .26 : 1) * (1 + zoom);
+      const cameraRise = r * (calling ? .52 : .186);
+      desiredPitch = Math.atan2(cameraRise, r);
+      desired.copy(selected.base.position).add(vec(0, cameraRise + (calling ? 1.24 : 2.42), side * r));
       aim += wrap((side > 0 ? 0 : Math.PI) - aim) * a;
-      dx = compact ? 0 : Math.min(.38, panelSpace / 2);
-      dy = compact ? .294 : 0;
+      dx = stacked ? 0 : Math.min(.38, panelSpace / 2);
+      dy = stacked ? .294 : 0;
     } else {
       aim += wrap(yaw - aim) * a;
       scale = fov;
@@ -144,11 +153,12 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
       point.y += 1.1;
     }
     gallery.updateView(camera, point);
-    for (const item of items) {
+    for (const item of obstacles) {
       const depth = point.copy(item.bounds.center).sub(camera.position).dot(focus);
       const lateral = Math.abs(point.x * Math.cos(aim) - point.z * Math.sin(aim));
       // Cut away any sculpture that would stand between the camera and the walker.
-      const blocks = depth < camera.position.distanceTo(player.position) - .55 && lateral < 2.35;
+      const blocks = depth < camera.position.distanceTo(player.position) - .55 &&
+        (item === phone ? lateral < .75 && player.position.distanceTo(item.base.position) > 1.65 : lateral < 2.35);
       item.base.visible = selected ? item === selected : !blocks && depth > 1;
     }
   }
@@ -158,10 +168,11 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
     raycaster.setFromCamera(pointer, camera);
     const surface = gallery.pick(raycaster);
     let best, closest = surface ? surface.distance ** 2 : Infinity;
-    for (const item of items) {
+    for (const item of obstacles) {
       if (!item.base.visible) continue;
       const ray = raycaster.ray;
-      const hit = ray.intersectSphere(item.bounds, point);
+      const hit = ray.intersectSphere(item.bounds, point) ||
+        (item === phone && ray.intersectSphere(phone.beacon, point));
       if (!hit && (!ray.intersectPlane(ground, point) || point.distanceTo(item.base.position) > item.radius)) continue;
       const depth = ray.origin.distanceToSquared(point);
       if (depth < closest) {
@@ -175,15 +186,28 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
   function hover(x, y) {
     const { item, surface } = x == null ? {} : pointAt(x, y);
     canvas.classList.toggle('over', !!(item || surface?.flight));
-    for (const other of items) other.label.classList.toggle('active', other === item);
+    for (const other of obstacles) other.label.classList.toggle('active', other === item);
+  }
+
+  function approachPhone() {
+    if (panel) return;
+    const delta = player.position.clone().sub(phone.base.position);
+    delta.y = 0;
+    if (delta.length() < 1.65) return show(phone.id);
+    route.length = 0;
+    approaching = true;
+    target = delta.setLength(1.07).add(phone.base.position);
+    mark.visible = false;
   }
 
   function select(x, y) {
     const { item, surface } = pointAt(x, y);
+    if (item === phone) return approachPhone();
     if (item) return show(item.id);
     const dest = surface?.point || raycaster.ray.intersectPlane(ground, vec());
     if (!dest) return;
     route.length = 0;
+    approaching = false;
     const stair = surface?.flight;
     if (stair) {
       const end = stair.at(stair.count);
@@ -192,8 +216,8 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
     } else {
       dest.x = clamp(dest.x, edges.west - 1, edges.east + 1);
       dest.z = clamp(dest.z, edges.north - 1, edges.south + 1);
-      dest.y = 0;
-      avoidPlinths(dest, items);
+      avoidPlinths(dest, obstacles);
+      dest.y = floorAt(dest, phone.platform);
     }
     route.push(dest);
     target = route.shift();
@@ -218,6 +242,7 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
     steering = moving || !!orbit;
     if (moving) {
       target = null;
+      approaching = false;
       route.length = 0;
       mark.visible = false;
     }
@@ -252,11 +277,28 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
     }
     character.animate(phase, dt, travel, motion);
     radar();
+    if (approaching && !target) {
+      approaching = false;
+      if (player.position.distanceTo(phone.base.position) < 1.65) show(phone.id);
+    }
   }
 
   function labels() {
     const occupied = [];
-    let near;
+    const range = phone.base.position.distanceTo(player.position);
+    let near = range < 1.65 ? phone : undefined;
+    point.copy(phone.base.position);
+    point.y = 2.75;
+    point.project(camera);
+    const px = (1 + point.x) * width / 2, py = (1 - point.y) * height / 2;
+    phone.label.hidden = !phone.base.visible || range > 12 || point.z > 1 ||
+      px < 32 || px > width - 32 || py < 100 || py > height - 90 || approaching;
+    if (!phone.label.hidden) {
+      const left = clamp(px, 60, width - 60);
+      phone.label.style.left = left + 'px';
+      phone.label.style.top = py + 'px';
+      occupied.push({ left, half: 60, top: py });
+    }
     for (const item of items) {
       const { base, label } = item;
       const d = Math.hypot(base.position.x - player.position.x, base.position.z - player.position.z);
@@ -286,7 +328,7 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
         inspect.href = '#' + near.id;
         const key = document.createElement('kbd');
         key.textContent = 'E';
-        inspect.replaceChildren(key, 'View ' + near.title);
+        inspect.replaceChildren(key, near === phone ? 'Pick up phone' : 'View ' + near.title);
       }
     }
   }
@@ -306,6 +348,7 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
     zoom *= Math.exp(-dt * 11);
     if (!panel) walk(dt, inputState);
     pose(reduced.matches ? 1 : 1 - Math.exp(-dt * (panel ? 10 : 14)));
+    phone.animate(phase, dt, aim, selected === phone, reduced.matches);
     for (const item of items) if (item.base.visible) item.animate(phase);
     if (!panel) labels();
     renderer.render(scene, camera);
@@ -315,11 +358,12 @@ export function gallery({ canvas, gl, roles, show, inspect, stick, indicator, re
     const previous = selected;
     if (previous) previous.base.rotation.y = 0;
     panel = id;
-    selected = items.find(item => item.id === panel);
+    selected = obstacles.find(item => item.id === panel);
     zoom = selected && !immediate && !reduced.matches ? .115 : 0;
     invalidate = true;
     steering = false;
     player.visible = !selected;
+    approaching = false;
     target = null;
     route.length = 0;
     mark.visible = false;

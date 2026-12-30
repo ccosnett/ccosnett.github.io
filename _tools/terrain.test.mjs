@@ -6,6 +6,23 @@ const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} should be near $
 const still = { x: 0, z: 0 };
 const forward = (angle, speed) => ({ x: -Math.sin(angle) * speed, z: -Math.cos(angle) * speed });
 
+test('step onto the phone platform, stop at the column, jump and walk back down', () => {
+  const position = { x: 2.55, z: 9.16 };
+  const platform = { position, radius: 1.28, height: .09 };
+  const pos = { x: 0, y: 0, z: position.z };
+  const motion = movement(pos, [{ base: { position }, radius: .534 }], platform);
+  motion.advance(.5, { x: 7, z: 0 });
+  close(pos.x, position.x - .534 - .36);
+  close(pos.y, platform.height);
+  motion.jump();
+  motion.advance(.35, still);
+  assert.ok(pos.y > platform.height + .8);
+  motion.advance(.5, still);
+  close(pos.y, platform.height);
+  motion.advance(.3, { x: -3.45, z: 0 });
+  close(pos.y, 0);
+});
+
 test('sprint up and down every step, then jump and land on the same tread', () => {
   for (const flight of flights) {
     const pos = { ...flight.at(0), y: 0 };

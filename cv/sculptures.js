@@ -30,10 +30,8 @@ function earpiece(handset, side) {
   batch(part);
 }
 
-export function telephone(parent) {
-  const handset = group(parent, 0, 2.92, 0);
-  handset.rotation.order = 'YZX';
-  handset.rotation.set(-.59, -.29, .68);
+export function receiver(parent) {
+  const handset = group(parent);
   // Loft a gently bowed receiver with a flatter grip than its two ends.
   const positions = [], indices = [];
   const rings = 64, segments = 32;
@@ -57,6 +55,14 @@ export function telephone(parent) {
   mesh(handset, geo, red);
   earpiece(handset, -1);
   earpiece(handset, 1);
+  return handset;
+}
+
+export function telephone(parent) {
+  const handset = receiver(parent);
+  handset.position.y = 2.92;
+  handset.rotation.order = 'YZX';
+  handset.rotation.set(-.59, -.29, .68);
   handset.updateMatrix();
   const plug = vec(-1.78, -.13, 0).applyMatrix4(handset.matrix);
   const path = new T.CatmullRomCurve3([

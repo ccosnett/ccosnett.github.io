@@ -106,6 +106,7 @@ async function desktop() {
   await page.mouse.up();
   await expectRole(page, 'telsmart');
   assert.ok(!initial.equals(await page.screenshot({ clip })));
+  assert.equal(await page.evaluate(() => getSelection().toString()), '');
   for (const id of roles) {
     await expectRole(page, id);
     await page.locator('#next').click();
@@ -152,6 +153,19 @@ async function phone() {
   await expectRole(page, 'telsmart');
   await page.locator('#close').tap();
   await page.waitForSelector('dialog', { state: 'hidden' });
+  // Tap the small rotary phone itself, independently of the large TelSmart sculpture.
+  await page.touchscreen.tap(302, 574);
+  await page.waitForSelector('dialog[open] #call');
+  await page.setViewportSize({ width: 667, height: 375 });
+  assert.ok(await page.locator('#call-action').evaluate(action => {
+    const area = action.closest('.scroll').getBoundingClientRect();
+    const button = action.getBoundingClientRect();
+    return button.top >= area.top && button.bottom <= area.bottom;
+  }), 'Call now should fit on a small landscape screen without scrolling');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('#close').tap();
+  await page.waitForSelector('dialog', { state: 'hidden' });
+  await page.locator('#reset').tap();
   await page.touchscreen.tap(113, 559);
   await page.waitForFunction(() => parseFloat(document.querySelector('.dial i').style.left) < 49);
   await page.locator('#reset').tap();
@@ -166,6 +180,79 @@ async function phone() {
   console.log('Passed touch selection, walking and CV index');
 }
 
+async function recruiterCall() {
+  const page = await open({ manualClock: true });
+  const marker = page.locator('#call-marker');
+  const inspect = page.locator('#inspect');
+  const advance = async frames => {
+    for (let i = 0; i < frames; i++) await page.clock.fastForward(50);
+  };
+  await page.evaluate(() => {
+    window.actions = [];
+    document.addEventListener('click', event => {
+      const link = event.target.closest('a');
+      if (!link || link.origin === location.origin) return;
+      event.preventDefault();
+      window.actions.push(link.href);
+    }, true);
+  });
+  await advance(2);
+  assert.ok(await marker.isVisible());
+  // Manual input cancels a walk started by the marker.
+  await marker.click();
+  await advance(2);
+  await page.keyboard.down('a');
+  await advance(9);
+  await page.keyboard.up('a');
+  await advance(8);
+  assert.ok(!await page.locator('dialog').isVisible());
+  await page.keyboard.press('Home');
+  await advance(2);
+  await page.keyboard.down('d');
+  await advance(14);
+  await page.keyboard.up('d');
+  await advance(6);
+  assert.ok(await inspect.isVisible());
+  assert.equal(await inspect.getAttribute('href'), '#call');
+  assert.match(await inspect.innerText(), /Pick up phone/);
+  assert.ok(!await page.locator('dialog').isVisible());
+  await page.keyboard.press('e');
+  await page.waitForSelector('dialog[open] #call');
+  assert.equal(new URL(page.url()).hash, '#call');
+  assert.deepEqual(await page.evaluate(() => window.actions), []);
+  const action = page.locator('dialog #call-action');
+  const destination = new URL(await action.getAttribute('href'));
+  assert.equal(destination.protocol, 'tel:');
+  assert.match(destination.pathname, /^\+353\d{9}$/);
+  assert.equal((await page.locator('#call .number').innerText()).replaceAll(' ', ''), destination.pathname);
+  assert.ok(await page.locator('#call img').evaluate(image => image.naturalWidth > 0));
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: value => { window.copied = value; } } });
+  });
+  await page.locator('#copy-number').click();
+  assert.equal(await page.evaluate(() => window.copied), destination.pathname);
+  assert.deepEqual(await page.evaluate(() => window.actions), []);
+  await action.click();
+  assert.deepEqual(await page.evaluate(() => window.actions), [destination.href]);
+  await page.locator('#back').click();
+  await page.locator('dialog #contact a[href="#call"]').click();
+  await page.waitForSelector('dialog[open] #call');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('dialog', { state: 'hidden' });
+  await page.keyboard.press('Home');
+  await advance(2);
+  // The golden arrow is also a target. Walk onto the platform before opening.
+  await page.mouse.click(881, 432);
+  await advance(2);
+  assert.ok(!await page.locator('dialog').isVisible());
+  await advance(22);
+  assert.ok(await page.locator('dialog[open] #call').isVisible());
+  assert.ok(await page.locator('.dial i').evaluate(el => parseFloat(el.style.left) > 54));
+  assert.equal(await page.evaluate(() => window.actions.length), 1);
+  await page.close();
+  console.log('Passed red phone, arrow, cancel, proximity, keyboard, copy and explicit dial action');
+}
+
 async function fallbacks() {
   const page = await open({ still: true, hash: '#wolfram' });
   await expectRole(page, 'wolfram');
@@ -173,9 +260,14 @@ async function fallbacks() {
   await page.waitForSelector('dialog', { state: 'hidden' });
   await page.locator('.label[href="#telsmart"]').click();
   await expectRole(page, 'telsmart');
+  await page.locator('#close').click();
+  await page.waitForSelector('dialog', { state: 'hidden' });
+  await page.mouse.click(876, 526);
+  await page.waitForSelector('dialog[open] #call');
   await page.close();
   const text = await open({ js: false });
   assert.equal(await text.locator('#archive article:visible').count(), roles.length);
+  assert.ok(await text.locator('#archive #call-action').isVisible());
   await text.close();
   console.log('Passed direct links, static gallery and JavaScript-free CV');
 }
@@ -189,6 +281,7 @@ try {
   await exploration();
   await desktop();
   await phone();
+  await recruiterCall();
   await fallbacks();
   assert.deepEqual(errors, []);
   console.log('Passed', url.href);
