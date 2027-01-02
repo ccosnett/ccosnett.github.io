@@ -94,6 +94,10 @@ async function exploration() {
 
 async function desktop() {
   const page = await open();
+  const canonical = 'https://conorcosnett.com/';
+  assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), canonical);
+  assert.equal(await page.locator('meta[property="og:url"]').getAttribute('content'), canonical);
+  assert.equal(await page.locator('meta[property="og:image"]').getAttribute('content'), canonical + 'gallery.jpg');
   assert.equal(await page.locator('.label:visible').count(), 3);
   await page.mouse.click(640, 315);
   await expectRole(page, 'telsmart');
@@ -273,11 +277,14 @@ async function fallbacks() {
 }
 
 try {
-  const root = await (await browser.newContext()).request.get(new URL('../', url).href);
-  assert.equal(root.status(), 200);
-  const html = await root.text();
-  assert.match(html, /href="\.\/cv\/"/);
-  assert.match(html, /calendly-inline-widget/);
+  // Only the GitHub Pages layout has a separate booking page above the gallery.
+  if (url.pathname === '/cv/') {
+    const root = await (await browser.newContext()).request.get(new URL('../', url).href);
+    assert.equal(root.status(), 200);
+    const html = await root.text();
+    assert.match(html, /href="\.\/cv\/"/);
+    assert.match(html, /calendly-inline-widget/);
+  }
   await exploration();
   await desktop();
   await phone();
